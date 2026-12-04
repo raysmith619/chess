@@ -445,7 +445,7 @@ class ChessCanvasPanel(CanvasPanel):
         ps_w, ps_h = size
         sq_w = int(sq_w_init*(ps_w/ps_w_init))
         sq_h= int(sq_h_init*(ps_h/ps_h_init))
-        sq_size = max(sq_w, sq_h)   # Use max
+        sq_size = min(sq_w, sq_h)   # Use max
         SlTrace.lg(f"new: {sq_w=} {sq_h=} {sq_size=}")
         self.sq_size = sq_size
         self.set_changed()

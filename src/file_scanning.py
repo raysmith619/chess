@@ -27,10 +27,12 @@ class FileScanning:
         """
         self.scan_nfile = 0
         self.scan_ngame = 0
+        self.n_scan_games = 0        # nmber of games in current file
         self.scan_nmove = 0
         self.scan_files_iter = iter([])
         self.set_scanning(False)
         self.set_scanning_paused(False)
+        self.cur_file_name = "NONE"
         if files is None:
             return
                    
@@ -43,7 +45,7 @@ class FileScanning:
         """ Return current scanning description
             e.g <fileno>: <basename> <gameno>:
             """
-        st = f"{self.scan_nfile}: {os.path.basename(self.scan_file_name)}"
+        st = f"{self.scan_nfile}: {os.path.basename(self.cur_file_name)}"
         st += f" {self.scan_ngame}/{self.n_scan_games}"
         return st
         
@@ -61,7 +63,7 @@ class FileScanning:
         self.scan_ngame = 0
         self.scan_nmove = 0
         SlTrace.lg(f"\nFile {self.scan_nfile:2}: {file}", "verbose")
-        self.scan_file_name = file
+        self.cur_file_name = file
         with open(file) as game_file:
             pgn_text = game_file.read()
             self.pgn_games = pgn.loads(pgn_text) # Returns a list of PGNGame

@@ -44,7 +44,6 @@ from chess_settings_server import ChessSettingsServer
 from wx_chess_goto_move import ChessGotoMove
 from central_data import CentralData
 from chessboard_print import ChessboardPrint
-from file_scanning import FileScanning              
                     
 class ChessGameDisplay(wx.Frame):
     base_display_id = 0         # Unique display id: 1...
@@ -118,7 +117,6 @@ class ChessGameDisplay(wx.Frame):
         """
         self.ccs = ccs      # ChessCentralShow
         self.cbs = cbs      #
-        self.fs = FileScanning()    # Setup file scanning
         self.going_to_move_no = None    # Check if move
                                         # pause loop if at move
         ChessGameDisplay.base_display_id += 1
@@ -133,7 +131,6 @@ class ChessGameDisplay(wx.Frame):
         if title is None:
             title = "ChessGameDisplay"
         self.title = title
-        self.scan_file_name = None
         self.scan_is_force_next_game = False
         self.setting_is_stop_on_error = True  # stop on error
         self.scan_max_loops = 1
@@ -141,7 +138,6 @@ class ChessGameDisplay(wx.Frame):
         self.scan_ngame = 0     # games scanned in file
         self.scan_ngame_total = 0   # total games scanned
         self.sel_short_desc = None
-        self.sel_game = None
         self.setting_game_start_no = 1
         self.setting_game_end_no = None # No limit
         self.setting_is_move_display = True
@@ -218,7 +214,10 @@ class ChessGameDisplay(wx.Frame):
         self.grid_width = grid_width
         self.grid_height = grid_height
         board = cbs.get_bd()
-        self.chess_pan = AnotatedChessPanel(self, board=board,sq_size=75)
+        bd_height = win_height - 150
+        bd_width = bd_height
+        sq_size = int(bd_height/grid_height)
+        self.chess_pan = AnotatedChessPanel(self, board=board,sq_size=sq_size)
         self.chess_pan.Fit()
         self.chess_pan.Unbind(wx.EVT_KEY_DOWN)
         self.chess_pan.Unbind(wx.EVT_CHAR_HOOK)       
@@ -387,6 +386,13 @@ class ChessGameDisplay(wx.Frame):
         SlTrace.lg("Exit from ChessGotoMove")
         self.exit()    
 
+
+    def scan_desc(self):
+        """ Get current scanning description
+        """
+        return self.ccs.scan_desc()
+
+
     def cgm_goto_move(self, move_no, moved="white"):
         self.ccs.cgd_goto_move(move_no, moved=moved)
         self.display_board()
@@ -429,7 +435,7 @@ class ChessGameDisplay(wx.Frame):
         :pass_to_cgm: True - send cmd to cgm
         """
         self.chess_pan.clear_arrow_history()
-        self.cdata.restart_game(self.sel_game)
+        self.cdata.restart_game(self.get_sel_game())
         
 
 
@@ -465,8 +471,8 @@ class ChessGameDisplay(wx.Frame):
         :game: game in pgn 
         """
         if game is None:
-            game = self.sel_game        
-        self.sel_game = game
+            game = self.get_sel_game()        
+        self.set_sel_game(game)
         self.input_move_index = 0
         self.cmd_restart_game()
 
@@ -490,8 +496,6 @@ class ChessGameDisplay(wx.Frame):
                 default: no game
         """
         SlTrace.lg(f"setup_display: {game=}")
-        ###if self.cbd is not None:
-        ###    self.cbd.on_close_window()   # Remove existing display
         self.ccs.cb = Chessboard()           # For inital sizes
         self.ccs.cb.standard_setup()         # Starting position
         self.ccs.cbs = ChessboardStack()
@@ -526,7 +530,7 @@ class ChessGameDisplay(wx.Frame):
             game_file_name = fileDialog.GetPath()
             game_data_source = ChessGameDataSource(game_file_name)
             game_select = SelectionOK(self, game_data_source, doOK=self.do_game_file)
-            self.scan_file_name = game_file_name    # used for open, scanning
+            self.cur_file_name = game_file_name    # used for open, scanning
             self.scan_ngame = 0
             game_select.Show()
             
@@ -567,104 +571,7 @@ class ChessGameDisplay(wx.Frame):
             return
         
         files = dlg.GetPaths()
-        self.fs.scan_files(files)
-        self.scan_do_file()
-        
-    def scan_do_file(self):
-        """ Get next file to scan
-        """
-        file_name = self.fs.scan_get_file()
-        if file_name is None:
-            self.set_scanning(False)
-            SlTrace.lg("End of scan files")
-            return
-        
-        self.scan_file_name = file_name        
-        self.scan_do_game()
-
-    def scan_do_game(self):
-        """ Process next game
-        """
-        game = self.fs.scan_get_game()
-        if game is None:
-            self.scan_do_file()
-            return
-        
-        short_desc = self.game_to_desc(game=game)
-        self.game_desc = short_desc
-        self.setup_display(game)
-        self.setup_board(game)
-        self.scan_do_move()
-            
-        
-        
-    def is_scanning_paused(self):
-        """ check if scanning files
-        """
-        return self.fs.is_scanning_paused()
-
-    def set_scanning_paused(self, scanning=True):
-        """ enable/disable scanning files
-        """
-        self.fs.set_scanning_paused(scanning)
-
-    def is_scanning(self):
-        """ check if scanning files
-        """
-        return self.fs.is_scanning()
-
-    def set_scanning(self, scanning):
-        """ enable/disable scanning files
-        """
-        self.fs.set_scanning(scanning)
-            
-    def scan_do_move(self):
-        """ Call for next move to scan
-        """
-        SlTrace.lg(f"scan_do_move {os.path.basename(self.scan_file_name)}:"
-                   f" ngame:{self.fs.scan_ngame} move_index:{self.cdata.move_index}"
-                   f" {self.sel_game.moves[self.cdata.move_index]}"
-                   f" {self.move_desc}", "move")
-        if not self.is_scanning():
-            SlTrace.lg("Not scanning - disregard")
-            return
-        
-        if self.is_scanning_paused():
-            SlTrace.lg("Scanning paused  - disregard")
-            return
-
-        if self.cdata.at_game_end():
-            SlTrace.lg("scan_do_move - at_game_end")
-            self.after_no_arg(
-                2*self.chess_loop_interval,
-                self.scan_do_game)
-            return
-        
-        new_move_index = self.cdata.chess_move()
-        if new_move_index < 0:
-            SlTrace.lg(f"scan_do_move2 {new_move_index =}:")
-            return          # Don't advance if errors
-        SlTrace.lg(f"scan_do_move2 {os.path.basename(self.scan_file_name)}:"
-                   f" ngame:{self.fs.scan_ngame} move_index:{self.cdata.move_index}"
-                   f" {self.sel_game.moves[self.cdata.move_index]}"
-                   f" {self.move_desc}", "move")
-        
-        self.after_no_arg(
-            self.chess_loop_interval,
-            self.scan_do_move)
-            
-    def scan_new_file(self, file_name):
-        """ Called before each scanned file
-        :file_name: file path
-        """
-        self.scan_file_name = os.path.basename(file_name)
-        SlTrace.lg(f"scan_new_file:{self.scan_file_name}")
-        
-    def scan_end_scan(self):
-        """ Called at end of scan
-        """
-        SlTrace.lg(f"scan_end_scan")
-        self.set_scanning(False)
+        self.ccs.scan_files(files)
 
     def cmd_settings_window(self,_=None):
         SlTrace.lg("adw.cmd_settings_window")
@@ -690,17 +597,44 @@ class ChessGameDisplay(wx.Frame):
         :returns: short description
         """
         if game is None:
-            game = self.sel_game
+            game = self.get_sel_game()
         if game is None:
             short_desc = "No Game Yet"
         else:
             short_desc = (f"{game.white} vs. {game.black}"
                         f" {game.event} {game.date}")
         if self.is_scanning():
-            scan_desc = self.fs.scan_desc()
+            scan_desc = self.scan_desc()
             short_desc = f"Scan> {scan_desc} {short_desc}"
         return short_desc
+
+    """ 
+    Connection to ChessCentralShow
+    """
+
+    def set_sel_game(self, game):
+        """ Save selected game
+        :game: current game - PGN
+        """
+        self.ccs.set_sel_game(game)
+        
+    def get_sel_game(self):
+        """ Get current game
+        :returns current game (PGN)
+        """
+        if self.ccs is None:
+            return None
+        
+        return self.ccs.get_sel_game()
     
+    def is_scanning(self):
+        """ Check if scanning files
+        """
+        if self.ccs is None:
+            return False
+        
+        return self.ccs.is_scanning()
+        
     def get_fastest_run(self):
         return self.settings_is_fastest_run
 
@@ -816,7 +750,7 @@ class ChessGameDisplay(wx.Frame):
     def cmd_btn_loop(self, e=None):
         """ Start/restart looping
         """
-        if self.is_scanning() and self.is_scanning_paused():
+        if self.is_scanning() and self.ccs.is_scanning_paused():
             self.scan_continue()
             return
         
@@ -857,12 +791,28 @@ class ChessGameDisplay(wx.Frame):
     def chess_loop_end_game_default(self):
         """ Called at end of game """
         if self.is_scanning():
-            self.scan_next_game()
+            game = self.scan_get_next_game()
+            if game is None:
+                SlTrace.lg("No more games in file")
+                self.ccs.scan_do_file()
+                return
+            
+            self.setup_display(game)
+            self.after_no_arg(0, self.chess_loop)   # Restart looping
         else:
             self.stop_looping()
             time.sleep(1)                   # Pause to look at end position
             self.cmd_btn_restart()
             self.after_no_arg(0, self.chess_loop)   # Restart looping
+
+
+    def scan_get_next_game(self):
+        """ Get next scanned game
+        :returns: next game (PGN) if one, else None if at end of file
+        """
+        game = self.ccs.scan_get_next_game()
+        return game                
+
         
     
     def chess_err_fun_default(self, msg="Chess Error"):
@@ -1007,7 +957,7 @@ class ChessGameDisplay(wx.Frame):
         """
         self.is_looping = False
         if self.is_scanning():
-            self.set_scanning_paused()
+            self.ccs.set_scanning_paused()
     
     def call_later_stop(self):    
         if self.call_later is not None:
@@ -1023,19 +973,6 @@ class ChessGameDisplay(wx.Frame):
             self.after_no_arg(self.chess_loop_interval, self.loop_call)
         else:
             self.call_later_stop()
-    
-    def get_next_input_move(self):
-        """ Get next input
-        :returns: Input move desc e.g. Nf3
-                None if end of game
-        """
-        moves = self.sel_game.moves
-        if self.input_move_index >= len(moves):
-            return None         # No more moves in game
-        
-        move_spec = moves[self.input_move_index]
-        self.input_move_index += 1
-        return move_spec    
         
                             
     def set_cmd(self, on_cmd):
@@ -1071,14 +1008,29 @@ class ChessGameDisplay(wx.Frame):
         
         return True
 
+    def get_cur_file(self):
+        """Get current file processing
+        :returns: file path
+        """
+        if self.ccs is None:
+            return ""
+        
+        return self.ccs.get_cur_file()
+    
+    def set_cur_file(self, path):
+        """Set current processing file
+        :path: full path to current file processing
+        """
+        self.ccs.set_cur_file(path)
 
     def set_file_history(self, text=None):
         """ Set game frame title
         :title: title text
         """
         if text is None:
-            if self.scan_file_name is not None:
-                file_history = os.path.basename(self.scan_file_name)
+            cur_file = self.get_cur_file()
+            if cur_file is not None:
+                file_history = os.path.basename(cur_file)
                 if self.scan_ngame is not None and self.scan_ngame > 0:
                     file_history += f" game: {self.scan_ngame}"
             else:
@@ -1182,12 +1134,11 @@ class ChessGameDisplay(wx.Frame):
     def setup_chess_goto_move(self, game=None,
                 force=False):
         """ Setup goto_move for game change
-        :game: PGN notation default: self.sel_game
-        :force: True - force new setup
+        :game: PGN notation
                 default: False no force
         """
         if game is None:
-            game = self.sel_game
+            game = self.get_sel_game()
         new_setup = False
         if (self.cgm is None
                 or not self.cgm
@@ -1294,9 +1245,10 @@ class ChessGameDisplay(wx.Frame):
             self.err = msg
             self.err_count += 1
             if self.err_first is None:
-                self.err_first_file_name = self.scan_file_name
+                cur_file = self.get_cur_file()
+                self.err_first_file_name = cur_file
                 self.err_first_desc = self.sel_short_desc
-                self.err_first_game = self.sel_game
+                self.err_first_game = self.get_sel_game()
                 self.err_first = msg
         return msg    
 
@@ -1449,7 +1401,7 @@ class ChessGameDisplay(wx.Frame):
     def cmd_print_game(self):
         """ list game info
         """
-        self.print_game(self.sel_game, desc=self.sel_short_desc)
+        self.print_game(self.get_sel_game(), desc=self.sel_short_desc)
 
     def print_game(self, game=None, desc=None):
         """ List selected game
@@ -1457,7 +1409,7 @@ class ChessGameDisplay(wx.Frame):
         :desc: optional description
         """
         if game is None:
-            game = self.sel_game        
+            game = self.get_sel_game()        
         if desc is None:
             desc = ""
         if game is None:
@@ -1495,7 +1447,7 @@ class ChessGameDisplay(wx.Frame):
                 default: from cbd
         """
         if game is None:
-            game = self.sel_game
+            game = self.get_sel_game()
         if game is None:
             SlTrace.lg("No sel_game stored")
             return
@@ -1547,8 +1499,14 @@ class ChessGameDisplay(wx.Frame):
         """ Continue scanning
         :move_interval: if present, update move interval
         """
-        self.set_scanning_paused(False)
-        self.scan_do_move()
+        self.ccs.set_scanning_paused(False)
+        self.after_no_arg(0, self.scan_do_move)
+
+    def scan_do_move(self):
+        """ Call for next move to scan
+        """
+        self.ccs.scan_do_move()
+
             
     def scan_do_game(self):
         """ do next game
@@ -1561,7 +1519,7 @@ class ChessGameDisplay(wx.Frame):
             self.scan_do_file()
             return
         
-        self.sel_game = game    # "fall" into looping
+        self.set_sel_game(game)    # "fall" into looping
         self.scan_new_game()
         self.setup_chess_goto_move(game=game, force=True)
         self.scan_do_move()
@@ -1573,7 +1531,7 @@ class ChessGameDisplay(wx.Frame):
         """
         self.display_dispatch("scan_move", (move))
         if self.is_scanning():
-            self.after_no_arg(self.chess_loop_interval, self.scan_do_move)
+            self.scan_do_move()
 
     def scan_moves_iterator(self, pgngame):
         """ Iterate moves through pgngame
@@ -1653,7 +1611,7 @@ class ChessGameDisplay(wx.Frame):
                 self.scan_nfile += 1
                 SlTrace.lg(f"\nFile {self.scan_nfile:2}: {file}")
                 with open(file) as game_file:
-                    self.scan_file_name = file
+                    self.set_cur_file(file)
                     self.scan_ngame = 0
                     pgn_text = game_file.read()
                     pgn_games = pgn.loads(pgn_text) # Returns a list of PGNGame
@@ -1704,12 +1662,13 @@ class ChessGameDisplay(wx.Frame):
         """ Start new scanning game
         """
         
-        game = self.sel_game
+        game = self.get_sel_game()
         if game is None:
             return          # None to have
         
         #setup_display()
-        self.game_desc = f"{self.sel_short_desc} {self.scan_file_name}"
+        fname = os.path.basename(self.get_cur_file())
+        self.game_desc = f"{self.sel_short_desc} {fname}"
         self.setup_board(game)
         self.display_board()
         
@@ -1718,7 +1677,7 @@ class ChessGameDisplay(wx.Frame):
     def scan_pause(self):
         """ Pause scanning
         """
-        self.set_scanning_paused()
+        self.ccs.set_scanning_paused()
                 
     def scan_dir_iter(self, games_dir):
         """ Iterate over directory, yielding next file path
