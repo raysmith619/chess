@@ -9,7 +9,7 @@ My first progress was the display of chessboard positions.  The input consists o
 white queen at e1, black king at h7 with white to move.
 
 ## Operation
-The code is in the /src directory.  We require the pip install of my graphics_braille module. 
+The code is in the /src directory.  We require the pip install of my graphics_braille module.  Because of my lazyness, only the wxpython version of my program supports display and control using the algebraic notation game display. 
 To run the tkinter version use the following, from the /src directory:
 ```
 py chess_game_show.py
